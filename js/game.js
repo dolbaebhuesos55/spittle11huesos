@@ -768,4 +768,317 @@ function drawGuest(ctx, g) {
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.moveTo(sx, sy - 2);
-    ctx
+    ctx.quadraticCurveTo(cx, cy - 2, tx, ty - 2);
+    ctx.stroke();
+  }
+}
+
+function drawPuddles(ctx) {
+  for (const p of state.puddles) {
+    const ratio = clamp(p.amount / p.maxAmount, 0.15, 1);
+    const wobble = Math.sin(state.time * 5 + p.wobble) * 1.5;
+    const rx = p.r * (0.65 + ratio * 0.5) + wobble;
+    const ry = p.r * 0.42 * (0.65 + ratio * 0.5);
+
+    ctx.fillStyle = `rgba(255,255,255,${0.72 * ratio})`;
+    ctx.beginPath();
+    ctx.ellipse(p.x, p.y, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = `rgba(200,235,255,${0.9 * ratio})`;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    ctx.fillStyle = `rgba(255,255,255,${0.9 * ratio})`;
+    ctx.beginPath();
+    ctx.ellipse(p.x - rx * 0.25, p.y - ry * 0.2, rx * 0.25, ry * 0.18, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function drawParticles(ctx) {
+  for (const p of state.particles) {
+    const alpha = clamp(p.life / p.maxLife, 0, 1);
+    ctx.fillStyle = `rgba(${p.color},${alpha * 0.95})`;
+    ctx.beginPath();
+    if (p.type === 'splash' || p.type === 'foam') {
+      ctx.ellipse(p.x, p.y, p.r * 1.25, p.r * 0.85, 0, 0, Math.PI * 2);
+    } else {
+      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+    }
+    ctx.fill();
+  }
+}
+
+function drawSpongeCursor(ctx) {
+  const r = getSpongeRadius();
+  const img = Textures.get('gubka');
+
+  ctx.save();
+  ctx.strokeStyle = state.isWiping ? 'rgba(120, 255, 180, 0.75)' : 'rgba(255, 255, 255, 0.35)';
+  ctx.lineWidth = state.isWiping ? 2.5 : 1.5;
+  ctx.setLineDash([6, 4]);
+  ctx.beginPath();
+  ctx.arc(state.mouseX, state.mouseY, r, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+
+  ctx.save();
+  ctx.translate(state.mouseX, state.mouseY);
+  ctx.rotate(-0.32);
+
+  const size = r * 2.1;
+  if (img) {
+    const ratio = img.width / img.height;
+    const h = size;
+    const w = size * ratio;
+    ctx.drawImage(img, -w / 2, -h / 2, w, h);
+  } else {
+    ctx.fillStyle = '#ffeb3b';
+    ctx.strokeStyle = '#b7950b';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.roundRect(-size / 2, -size / 3, size, size * 0.66, 8);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#29b6f6';
+    ctx.beginPath();
+    ctx.roundRect(-size / 2, -size / 3, size, size * 0.25, 6);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+// ============ HUD И ПРОКАЧКА ============
+const upgradeButtons = [];
+
+function drawHUD(ctx) {
+  ctx.fillStyle = 'rgba(12, 14, 20, 0.88)';
+  ctx.fillRect(0, 0, W, HUD_H);
+  ctx.strokeStyle = 'rgba(255,255,255,0.1)';
+  ctx.beginPath();
+  ctx.moveTo(0, HUD_H);
+  ctx.lineTo(W, HUD_H);
+  ctx.stroke();
+
+  ctx.fillStyle = '#ffd54f';
+  ctx.font = 'bold 18px Segoe UI, Arial';
+  ctx.fillText(`🪙 Монеты: ${state.coins}`, 20, 28);
+
+  ctx.fillStyle = '#fff';
+  ctx.fillText(`Терпение: ${Math.floor(state.patience)}/${state.patienceMax}`, 200, 28);
+  const barX = 200, barY = 36, barW = 170, barH = 10;
+  ctx.fillStyle = '#333';
+  ctx.fillRect(barX, barY, barW, barH);
+  const ratio = clamp(state.patience / state.patienceMax, 0, 1);
+  ctx.fillStyle = ratio > 0.5 ? '#4caf50' : ratio > 0.25 ? '#ff9800' : '#f44336';
+  ctx.fillRect(barX, barY, barW * ratio, barH);
+
+  ctx.fillStyle = '#fff';
+  ctx.fillText(`Уровень: ${state.level}`, 400, 28);
+  ctx.fillText(`Гости: ${state.guestsServed}/${state.guestsToNextLevel}`, 525, 28);
+
+  const mess = getTotalMess();
+  ctx.fillStyle = mess > 5 ? '#ffab91' : '#a5d6a7';
+  ctx.font = 'bold 14px Segoe UI, Arial';
+  ctx.fillText(
+    mess > 5 ? `🧽 Пятна на кровати: ${Math.floor(mess)} — зажми ЛКМ и вытри!` : '✨ Кровать чистая!',
+    680, 27
+  );
+
+  drawUpgradeButton(ctx, 16, 54, 'Размер губки', 25, 'sponge');
+  drawUpgradeButton(ctx, 196, 54, 'Терпение +30', 35, 'patience');
+  drawUpgradeButton(ctx, 376, 54, 'Гости чаще', 45, 'guestInterval');
+  drawUpgradeButton(ctx, 556, 54, 'Цена x1.5', 50, 'coinMultiplier');
+  drawUpgradeButton(ctx, 736, 54, 'Скорость мытья', 40, 'wipeSpeed');
+
+  if (state.hintTimer > 0) {
+    ctx.fillStyle = 'rgba(0,0,0,0.68)';
+    ctx.beginPath();
+    ctx.roundRect(180, 552, 600, 34, 8);
+    ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.font = '14px Segoe UI, Arial';
+    ctx.textAlign = 'center';
+    ctx.fillText('Губка работает над кроватью: зажми ЛКМ и три пятна молока, чтобы получить монеты. F — поворот головы Spittle11.', 480, 574);
+    ctx.textAlign = 'left';
+  }
+}
+
+function drawUpgradeButton(ctx, x, y, label, cost, key) {
+  const w = 172, h = 26;
+  const canBuy = state.coins >= cost;
+  ctx.fillStyle = canBuy ? '#2e7d32' : '#353540';
+  ctx.fillRect(x, y, w, h);
+  ctx.strokeStyle = canBuy ? '#81c784' : 'rgba(255,255,255,0.25)';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(x, y, w, h);
+
+  ctx.fillStyle = canBuy ? '#fff' : '#aaa';
+  ctx.font = '12px Segoe UI, Arial';
+  ctx.textAlign = 'center';
+  ctx.fillText(`${label} (${cost})`, x + w / 2, y + 17);
+  ctx.textAlign = 'left';
+
+  const existing = upgradeButtons.find(b => b.key === key);
+  if (existing) {
+    existing.x = x; existing.y = y; existing.w = w; existing.h = h; existing.cost = cost;
+  } else {
+    upgradeButtons.push({ x, y, w, h, key, cost });
+  }
+}
+
+function drawGameOver(ctx) {
+  if (!state.gameOver) return;
+  ctx.fillStyle = 'rgba(0,0,0,0.78)';
+  ctx.fillRect(0, 0, W, H);
+
+  ctx.fillStyle = '#ff5252';
+  ctx.font = 'bold 58px Segoe UI, Arial';
+  ctx.textAlign = 'center';
+  ctx.fillText('ТЕРПЕНИЕ ЛОПНУЛО', W / 2, H / 2 - 30);
+
+  ctx.fillStyle = '#fff';
+  ctx.font = '24px Segoe UI, Arial';
+  ctx.fillText(`Обслужено гостей: ${state.guestsServed}`, W / 2, H / 2 + 30);
+  ctx.fillText(`Заработано монет: ${state.coins}`, W / 2, H / 2 + 66);
+  ctx.font = '18px Segoe UI, Arial';
+  ctx.fillText('Нажми R, чтобы начать заново', W / 2, H / 2 + 112);
+  ctx.textAlign = 'left';
+}
+
+// ============ ВВОД ============
+function updateMousePos(e) {
+  const rect = e.target.getBoundingClientRect();
+  const scaleX = W / rect.width;
+  const scaleY = H / rect.height;
+  state.mouseX = (e.clientX - rect.left) * scaleX;
+  state.mouseY = (e.clientY - rect.top) * scaleY;
+}
+
+function handleMouseMove(e) {
+  updateMousePos(e);
+}
+
+function handleMouseDown(e) {
+  if (e.button !== 0) return;
+  updateMousePos(e);
+
+  if (isOverHUD(state.mouseX, state.mouseY)) {
+    for (const b of upgradeButtons) {
+      if (state.mouseX >= b.x && state.mouseX <= b.x + b.w &&
+          state.mouseY >= b.y && state.mouseY <= b.y + b.h) {
+        buyUpgrade(b.key, b.cost);
+        return;
+      }
+    }
+    return;
+  }
+
+  if (isInBedZone(state.mouseX, state.mouseY)) {
+    state.mouseDown = true;
+  }
+}
+
+function handleMouseUp(e) {
+  if (e.button === 0) {
+    state.mouseDown = false;
+  }
+}
+
+function handleMouseLeave() {
+  state.mouseDown = false;
+}
+
+function buyUpgrade(key, cost) {
+  if (state.coins < cost) return;
+  state.coins -= cost;
+
+  switch (key) {
+    case 'sponge':
+      state.upgrades.spongeLevel++;
+      break;
+    case 'patience':
+      state.upgrades.patienceMax += 30;
+      state.patienceMax = state.upgrades.patienceMax;
+      state.patience = Math.min(state.patienceMax, state.patience + 30);
+      break;
+    case 'guestInterval':
+      state.upgrades.guestInterval = Math.max(1.8, state.upgrades.guestInterval - 0.45);
+      break;
+    case 'coinMultiplier':
+      state.upgrades.coinMultiplier += 0.5;
+      break;
+    case 'wipeSpeed':
+      state.upgrades.wipeSpeed += 0.35;
+      break;
+  }
+  AudioManager.playChime();
+}
+
+function handleKey(e) {
+  if (e.key === 'f' || e.key === 'F' || e.key === 'а' || e.key === 'А') {
+    SPITTLE_NATIVE_LEFT = !SPITTLE_NATIVE_LEFT;
+    console.log('[Game] SPITTLE_NATIVE_LEFT =', SPITTLE_NATIVE_LEFT);
+  }
+  if (state.gameOver && (e.key === 'r' || e.key === 'R' || e.key === 'к' || e.key === 'К')) {
+    restartGame();
+  }
+}
+
+function restartGame() {
+  state.coins = 0;
+  state.coinsFloat = 0;
+  state.patience = 100;
+  state.patienceMax = 100;
+  state.level = 1;
+  state.guestsServed = 0;
+  state.guestsToNextLevel = 4;
+  state.gameOver = false;
+  state.guests = [];
+  state.particles = [];
+  state.puddles = [];
+  state.guestTimer = 2.2;
+  state.hintTimer = 9;
+  state.mouseDown = false;
+  state.isWiping = false;
+  state.upgrades = {
+    spongeLevel: 1,
+    wipeSpeed: 1,
+    coinMultiplier: 1,
+    patienceMax: 100,
+    guestInterval: 5.8
+  };
+  AudioManager.setPouring(false);
+  AudioManager.setWiping(false);
+}
+
+// ============ ЦИКЛ ============
+let lastTime = 0;
+
+function loop(timestamp) {
+  if (!lastTime) lastTime = timestamp;
+  const dt = Math.min((timestamp - lastTime) / 1000, 0.1);
+  lastTime = timestamp;
+
+  update(dt);
+  draw();
+  requestAnimationFrame(loop);
+}
+
+function init() {
+  const canvas = document.getElementById('game');
+  canvas.addEventListener('mousemove', handleMouseMove);
+  canvas.addEventListener('mousedown', handleMouseDown);
+  window.addEventListener('mouseup', handleMouseUp);
+  canvas.addEventListener('mouseleave', handleMouseLeave);
+  window.addEventListener('keydown', handleKey);
+  canvas.addEventListener('mousedown', () => AudioManager.init(), { once: true });
+
+  Textures.loadAll().then(() => {
+    console.log('[Game] Готово. Запуск...');
+    requestAnimationFrame(loop);
+  });
+}
+
+window.addEventListener('load', init);
