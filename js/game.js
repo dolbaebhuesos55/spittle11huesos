@@ -695,17 +695,24 @@ function drawGuest(ctx, g) {
 
   const hipY = g.y;
   const torsoTop = g.y - 68;
-  const headY = torsoTop - 42;
+
+  // Увеличенная голова
+  const headSize = 120;
+  const headY = torsoTop - headSize * 0.42;
+
   const legSwing = walking ? Math.sin(g.walkPhase) * 16 : 0;
   const armSwing = walking ? Math.sin(g.walkPhase + Math.PI) * 14 : 0;
 
+  // Тень
   ctx.fillStyle = 'rgba(0,0,0,0.32)';
   ctx.beginPath();
   ctx.ellipse(g.x, g.y + 54, 24, 7, 0, 0, Math.PI * 2);
   ctx.fill();
 
+  // Торс
   drawOutlinedLine(ctx, g.x, torsoTop, g.x, hipY, 7, bodyCol, outCol);
 
+  // Ноги (ходьба)
   drawOutlinedPoly(
     ctx,
     [[g.x, hipY], [g.x - 10 + legSwing, hipY + 26], [g.x - 14 + legSwing * 1.2, hipY + 52]],
@@ -717,6 +724,7 @@ function drawGuest(ctx, g) {
     6, bodyCol, outCol
   );
 
+  // Руки
   if (isPouring) {
     drawOutlinedLine(ctx, g.x, torsoTop + 16, g.x - 24, torsoTop + 28, 6, bodyCol, outCol);
     drawOutlinedLine(ctx, g.x, torsoTop + 16, g.x + 18, torsoTop + 46, 6, bodyCol, outCol);
@@ -725,10 +733,13 @@ function drawGuest(ctx, g) {
     drawOutlinedLine(ctx, g.x, torsoTop + 16, g.x + 18 + armSwing, torsoTop + 42, 6, bodyCol, outCol);
   }
 
-  drawOutlinedLine(ctx, g.x, torsoTop, g.x, headY + 22, 5, bodyCol, outCol);
+  // Шея тянется прямо до центра головы
+  drawOutlinedLine(ctx, g.x, torsoTop, g.x, headY + headSize * 0.25, 5, bodyCol, outCol);
 
-  drawHead(ctx, g.variant, g.x, headY, 90, 0, true, '#bcd6ff');
+  // Голова 120 px
+  drawHead(ctx, g.variant, g.x, headY, headSize, 0, true, '#bcd6ff');
 
+  // Бутылка и струя при наливе
   if (isPouring) {
     const bottleX = g.x - 28;
     const bottleY = g.y - 40 - g.bottleAngle * 6;
