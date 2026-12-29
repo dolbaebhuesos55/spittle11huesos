@@ -3,8 +3,6 @@ const W = 960, H = 600;
 const FLOOR_Y = 500;
 const HUD_H = 92;
 
-// Если голова spittle11.png нарисована смотрящей ВЛЕВО — true.
-// Клавиша F переключает на лету.
 let SPITTLE_NATIVE_LEFT = true;
 
 const COLORS = {
@@ -25,37 +23,31 @@ const COLORS = {
 
 // ============ РАСКЛАДКА ============
 const LAYOUT = {
-  // Spittle11 в кресле слева
   chairX: 250,
   chairY: 435,
   spittleHipY: 435,
   spittleTorsoTop: 348,
-  spittleHeadY: 300,
-  spittleHeadSize: 78, // увеличенная голова
+  spittleHeadY: 296,
+  spittleHeadSize: 86,
 
-  // Кровать с женой
   bedX: 600,
   bedY: 438,
   bedW: 310,
   bedH: 112,
   jenaHeadX: 700,
-  jenaHeadY: 462,
-  jenaHeadSize: 68,
+  jenaHeadY: 460,
+  jenaHeadSize: 80,
 
-  // Точка остановки гостя (красный квадрат справа от кровати)
   guestStopX: 825,
   guestStopY: 448,
 
-  // Двери
   doorRightX: 890, doorRightY: 260,
   doorLeftX: 20,   doorLeftY: 260,
   doorW: 58, doorH: 175,
 
-  // Зона кровати для губки
   bedZone: { x1: 430, y1: 340, x2: 780, y2: 560 }
 };
 
-// Цвета стикменов
 const STICK_COLORS = {
   spittle: '#4dd0e1',
   spittleOutline: '#0b3c49',
@@ -88,16 +80,16 @@ const state = {
   coinSfxTimer: 0,
 
   upgrades: {
-    spongeLevel: 1,       // размер губки
-    wipeSpeed: 1,         // скорость стирания
-    coinMultiplier: 1,    // множитель монет
+    spongeLevel: 1,
+    wipeSpeed: 1,
+    coinMultiplier: 1,
     patienceMax: 100,
     guestInterval: 5.8
   },
 
   guests: [],
   particles: [],
-  puddles: [], // пятна/лужи молока на кровати
+  puddles: [],
   guestTimer: 2.2,
   time: 0,
   hintTimer: 9
@@ -198,7 +190,6 @@ function update(dt) {
   if (state.hintTimer > 0) state.hintTimer -= dt;
   if (state.gameOver) return;
 
-  // Спавн гостей
   state.guestTimer -= dt;
   if (state.guestTimer <= 0 && state.guests.length < 3) {
     spawnGuest();
@@ -234,11 +225,9 @@ function update(dt) {
       g.bottleAngle = clamp(1 - g.pourTimer / g.pourDuration, 0, 1) * 0.6;
       g.pourSpawnTimer -= dt;
 
-      // Струя и брызги
       if (Math.random() < 0.9) spawnMilkStreamParticle(g);
       if (Math.random() < 0.55) spawnSplashParticle();
 
-      // Периодически добавляем лужу на кровати/жене
       if (g.pourSpawnTimer <= 0) {
         g.pourSpawnTimer = 0.32;
         const px = LAYOUT.jenaHeadX - 25 + (Math.random() - 0.5) * 110;
@@ -297,7 +286,6 @@ function update(dt) {
 
   AudioManager.setPouring(anyPouring);
 
-  // === Механика вытирания губкой ===
   const inBed = isInBedZone(state.mouseX, state.mouseY);
   let wipingNow = false;
 
@@ -315,7 +303,6 @@ function update(dt) {
         const before = p.amount;
         p.amount -= wipePower;
 
-        // Награда монетами за стёртое молоко
         const wiped = before - Math.max(0, p.amount);
         state.coinsFloat += wiped * 0.42 * state.upgrades.coinMultiplier;
 
@@ -329,7 +316,6 @@ function update(dt) {
           }
         }
 
-        // Пузырьки/пена при вытирании
         if (Math.random() < 0.65) {
           spawnFoamParticle(p.x + (Math.random() - 0.5) * p.r, p.y + (Math.random() - 0.5) * 16);
         }
@@ -345,13 +331,12 @@ function update(dt) {
   state.isWiping = wipingNow;
   AudioManager.setWiping(wipingNow, state.upgrades.wipeSpeed);
 
-  // Терпение падает тем быстрее, чем больше невытертого молока
   const totalMess = getTotalMess();
   const messFactor = clamp(totalMess / 80, 0, 2.2);
   if (messFactor > 0.05) {
     state.patience -= dt * (1.0 + messFactor * 3.4);
   } else {
-    state.patience += dt * 1.5; // чисто — терпение восстанавливается
+    state.patience += dt * 1.5;
   }
   state.patience = clamp(state.patience, 0, state.patienceMax);
 
@@ -361,7 +346,6 @@ function update(dt) {
     AudioManager.setWiping(false);
   }
 
-  // Обновление частиц
   for (let i = state.particles.length - 1; i >= 0; i--) {
     const p = state.particles[i];
     p.x += p.vx * dt;
@@ -371,7 +355,6 @@ function update(dt) {
     if (p.life <= 0) state.particles.splice(i, 1);
   }
 
-  // Курсор: в зоне кровати — губка (скрываем системный), над HUD/вне — обычный
   const canvas = document.getElementById('game');
   if (inBed && !state.gameOver) {
     canvas.style.cursor = 'none';
@@ -457,7 +440,6 @@ function draw() {
   drawParticles(ctx);
   drawHUD(ctx);
 
-  // Губка рисуется только если курсор в зоне кровати и игра активна
   if (isInBedZone(state.mouseX, state.mouseY) && !state.gameOver) {
     drawSpongeCursor(ctx);
   }
@@ -490,13 +472,11 @@ function drawRoom(ctx) {
   ctx.fillStyle = floorGrad;
   ctx.fillRect(0, FLOOR_Y, W, H - FLOOR_Y);
 
-  // Ковёр
   ctx.fillStyle = 'rgba(90, 45, 65, 0.55)';
   ctx.beginPath();
   ctx.ellipse(520, 548, 320, 42, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Картина
   ctx.fillStyle = '#3a2d22';
   ctx.fillRect(420, 165, 105, 76);
   ctx.fillStyle = '#6c8ebf';
@@ -506,7 +486,6 @@ function drawRoom(ctx) {
   ctx.arc(460, 200, 13, 0, Math.PI * 2);
   ctx.fill();
 
-  // Часы
   ctx.fillStyle = '#ddd';
   ctx.beginPath();
   ctx.arc(568, 195, 21, 0, Math.PI * 2);
@@ -546,44 +525,34 @@ function drawBedAndJena(ctx) {
   const bx = LAYOUT.bedX - LAYOUT.bedW / 2;
   const by = LAYOUT.bedY;
 
-  // Тень
   ctx.fillStyle = 'rgba(0,0,0,0.35)';
   ctx.beginPath();
   ctx.ellipse(LAYOUT.bedX, by + LAYOUT.bedH + 6, LAYOUT.bedW / 2 + 10, 14, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Изголовье справа
   ctx.fillStyle = COLORS.bedFrame;
   ctx.fillRect(bx + LAYOUT.bedW - 20, by - 58, 20, 76);
 
-  // Рама
   ctx.fillStyle = COLORS.bedFrame;
   ctx.fillRect(bx - 8, by - 8, LAYOUT.bedW + 16, LAYOUT.bedH + 20);
 
-  // Матрас
   ctx.fillStyle = COLORS.mattress;
   ctx.fillRect(bx, by, LAYOUT.bedW, LAYOUT.bedH);
 
-  // Подушка справа
   ctx.fillStyle = COLORS.pillow;
   ctx.beginPath();
   ctx.roundRect(bx + LAYOUT.bedW - 104, by + 6, 92, 50, 12);
   ctx.fill();
 
-  // === Жена (увеличенный цветной стикмен с обводкой, лежит) ===
   const bodyY = by + 48;
   const jenaCol = STICK_COLORS.jena;
   const jenaOut = STICK_COLORS.jenaOutline;
 
-  // Торс и ноги жены (под одеялом частично, но крупнее)
   drawOutlinedLine(ctx, LAYOUT.jenaHeadX - 18, bodyY, bx + 38, bodyY, 11, jenaCol, jenaOut);
-  // Рука жены
   drawOutlinedLine(ctx, LAYOUT.jenaHeadX - 55, bodyY, LAYOUT.jenaHeadX - 55, by + 22, 8, jenaCol, jenaOut);
-  // Ноги (видны слева из-под одеяла)
   drawOutlinedLine(ctx, bx + 38, bodyY, bx + 18, bodyY - 14, 8, jenaCol, jenaOut);
   drawOutlinedLine(ctx, bx + 38, bodyY, bx + 18, bodyY + 14, 8, jenaCol, jenaOut);
 
-  // Одеяло
   const covH = LAYOUT.bedH - 42;
   ctx.fillStyle = COLORS.blanket;
   ctx.beginPath();
@@ -592,11 +561,9 @@ function drawBedAndJena(ctx) {
   ctx.fillStyle = COLORS.blanketFold;
   ctx.fillRect(bx + 6, by + 54, LAYOUT.bedW - 126, 10);
 
-  // Голова жены (крупнее)
   drawHead(ctx, 'jena', LAYOUT.jenaHeadX, LAYOUT.jenaHeadY, LAYOUT.jenaHeadSize, -0.14, false, '#ffb3a7');
 }
 
-// Рисует линию с тёмной обводкой
 function drawOutlinedLine(ctx, x1, y1, x2, y2, width, color, outlineColor) {
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
@@ -678,27 +645,21 @@ function drawSpittle11(ctx) {
   const bodyCol = STICK_COLORS.spittle;
   const outCol = STICK_COLORS.spittleOutline;
 
-  // Тень
   ctx.fillStyle = 'rgba(0,0,0,0.3)';
   ctx.beginPath();
   ctx.ellipse(bx, hipY + 72, 42, 9, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Торс
   drawOutlinedLine(ctx, bx, torsoTop, bx, hipY, 8, bodyCol, outCol);
 
-  // Руки на подлокотниках
   drawOutlinedPoly(ctx, [[bx, torsoTop + 22], [bx - 42, torsoTop + 52], [bx - 52, hipY - 16]], 7, bodyCol, outCol);
   drawOutlinedPoly(ctx, [[bx, torsoTop + 22], [bx + 42, torsoTop + 52], [bx + 52, hipY - 16]], 7, bodyCol, outCol);
 
-  // Ноги
   drawOutlinedPoly(ctx, [[bx, hipY], [bx - 28, hipY + 30], [bx - 28, hipY + 72]], 7, bodyCol, outCol);
   drawOutlinedPoly(ctx, [[bx, hipY], [bx + 28, hipY + 30], [bx + 28, hipY + 72]], 7, bodyCol, outCol);
 
-  // Шея
-  drawOutlinedLine(ctx, bx, torsoTop, bx, headY + 28, 6, bodyCol, outCol);
+  drawOutlinedLine(ctx, bx, torsoTop, bx, headY + 30, 6, bodyCol, outCol);
 
-  // Ник над Spittle11
   const nickY = headY - LAYOUT.spittleHeadSize / 2 - 14;
   ctx.save();
   ctx.font = 'bold 18px Segoe UI, Arial';
@@ -716,12 +677,10 @@ function drawSpittle11(ctx) {
   ctx.fillText(text, bx, nickY);
   ctx.restore();
 
-  // Поворот головы за курсором (исправленная инверсия)
   const dx = state.mouseX - bx;
   const dy = state.mouseY - headY;
   const lookRight = dx >= 0;
 
-  // SPITTLE_NATIVE_LEFT = true означает, что PNG смотрит влево изначально
   const flip = SPITTLE_NATIVE_LEFT ? lookRight : !lookRight;
   const localAngle = clamp(Math.atan2(dy, Math.abs(dx)), -0.5, 0.5);
 
@@ -736,24 +695,28 @@ function drawGuest(ctx, g) {
 
   const hipY = g.y;
   const torsoTop = g.y - 68;
-  const headY = torsoTop - 26;
+  const headY = torsoTop - 34;
   const legSwing = walking ? Math.sin(g.walkPhase) * 16 : 0;
   const armSwing = walking ? Math.sin(g.walkPhase + Math.PI) * 14 : 0;
 
-  // Тень
   ctx.fillStyle = 'rgba(0,0,0,0.32)';
   ctx.beginPath();
   ctx.ellipse(g.x, g.y + 54, 24, 7, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Торс
   drawOutlinedLine(ctx, g.x, torsoTop, g.x, hipY, 7, bodyCol, outCol);
 
-  // Ноги (ходьба)
-  drawOutlinedPoly(ctx, [[g.x, hipY], [g.x - 10 + legSwing, hipY + 26], [g.x - 14 + legSwing * 1.2, hipY + 52]], 6, bodyCol, outCol);
-  drawOutlinedPoly(ctx, [[g.x, hipY], [g.x + 10 - legSwing, hipY + 26], [g.x + 14 - legSwing * 1.2, hipY + 52]], 6, bodyCol, outCol);
+  drawOutlinedPoly(
+    ctx,
+    [[g.x, hipY], [g.x - 10 + legSwing, hipY + 26], [g.x - 14 + legSwing * 1.2, hipY + 52]],
+    6, bodyCol, outCol
+  );
+  drawOutlinedPoly(
+    ctx,
+    [[g.x, hipY], [g.x + 10 - legSwing, hipY + 26], [g.x + 14 - legSwing * 1.2, hipY + 52]],
+    6, bodyCol, outCol
+  );
 
-  // Руки
   if (isPouring) {
     drawOutlinedLine(ctx, g.x, torsoTop + 16, g.x - 24, torsoTop + 28, 6, bodyCol, outCol);
     drawOutlinedLine(ctx, g.x, torsoTop + 16, g.x + 18, torsoTop + 46, 6, bodyCol, outCol);
@@ -762,13 +725,10 @@ function drawGuest(ctx, g) {
     drawOutlinedLine(ctx, g.x, torsoTop + 16, g.x + 18 + armSwing, torsoTop + 42, 6, bodyCol, outCol);
   }
 
-  // Шея
-  drawOutlinedLine(ctx, g.x, torsoTop, g.x, headY + 18, 5, bodyCol, outCol);
+  drawOutlinedLine(ctx, g.x, torsoTop, g.x, headY + 22, 5, bodyCol, outCol);
 
-  // Голова гостя (смотрит влево, идут справа налево)
-  drawHead(ctx, g.variant, g.x, headY, 46, 0, true, '#bcd6ff');
+  drawHead(ctx, g.variant, g.x, headY, 70, 0, true, '#bcd6ff');
 
-  // Бутылка и струя при наливе
   if (isPouring) {
     const bottleX = g.x - 28;
     const bottleY = g.y - 40 - g.bottleAngle * 6;
@@ -789,7 +749,6 @@ function drawGuest(ctx, g) {
     ctx.fillRect(-6, -4, 12, 10);
     ctx.restore();
 
-    // Непрерывная струя
     const sx = bottleX - 6;
     const sy = bottleY - 8;
     const tx = LAYOUT.jenaHeadX + 4;
@@ -809,329 +768,4 @@ function drawGuest(ctx, g) {
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.moveTo(sx, sy - 2);
-    ctx.quadraticCurveTo(cx, cy - 2, tx, ty - 2);
-    ctx.stroke();
-  }
-}
-
-function drawPuddles(ctx) {
-  for (const p of state.puddles) {
-    const ratio = clamp(p.amount / p.maxAmount, 0.15, 1);
-    const wobble = Math.sin(state.time * 5 + p.wobble) * 1.5;
-    const rx = p.r * (0.65 + ratio * 0.5) + wobble;
-    const ry = p.r * 0.42 * (0.65 + ratio * 0.5);
-
-    ctx.fillStyle = `rgba(255,255,255,${0.72 * ratio})`;
-    ctx.beginPath();
-    ctx.ellipse(p.x, p.y, rx, ry, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.strokeStyle = `rgba(200,235,255,${0.9 * ratio})`;
-    ctx.lineWidth = 2;
-    ctx.stroke();
-
-    // Блик
-    ctx.fillStyle = `rgba(255,255,255,${0.9 * ratio})`;
-    ctx.beginPath();
-    ctx.ellipse(p.x - rx * 0.25, p.y - ry * 0.2, rx * 0.25, ry * 0.18, 0, 0, Math.PI * 2);
-    ctx.fill();
-  }
-}
-
-function drawParticles(ctx) {
-  for (const p of state.particles) {
-    const alpha = clamp(p.life / p.maxLife, 0, 1);
-    ctx.fillStyle = `rgba(${p.color},${alpha * 0.95})`;
-    ctx.beginPath();
-    if (p.type === 'splash' || p.type === 'foam') {
-      ctx.ellipse(p.x, p.y, p.r * 1.25, p.r * 0.85, 0, 0, Math.PI * 2);
-    } else {
-      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-    }
-    ctx.fill();
-  }
-}
-
-function drawSpongeCursor(ctx) {
-  const r = getSpongeRadius();
-  const img = Textures.get('gubka');
-
-  // Кружок радиуса вытирания (подсказка)
-  ctx.save();
-  ctx.strokeStyle = state.isWiping ? 'rgba(120, 255, 180, 0.75)' : 'rgba(255, 255, 255, 0.35)';
-  ctx.lineWidth = state.isWiping ? 2.5 : 1.5;
-  ctx.setLineDash([6, 4]);
-  ctx.beginPath();
-  ctx.arc(state.mouseX, state.mouseY, r, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.restore();
-
-  // Сама губка (наклонена)
-  ctx.save();
-  ctx.translate(state.mouseX, state.mouseY);
-  ctx.rotate(-0.32); // наклон губки
-
-  const size = r * 2.1;
-  if (img) {
-    const ratio = img.width / img.height;
-    const h = size;
-    const w = size * ratio;
-    ctx.drawImage(img, -w / 2, -h / 2, w, h);
-  } else {
-    // Заглушка губки
-    ctx.fillStyle = '#ffeb3b';
-    ctx.strokeStyle = '#b7950b';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.roundRect(-size / 2, -size / 3, size, size * 0.66, 8);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = '#29b6f6';
-    ctx.beginPath();
-    ctx.roundRect(-size / 2, -size / 3, size, size * 0.25, 6);
-    ctx.fill();
-  }
-  ctx.restore();
-}
-
-// ============ HUD И ПРОКАЧКА ============
-const upgradeButtons = [];
-
-function drawHUD(ctx) {
-  ctx.fillStyle = 'rgba(12, 14, 20, 0.88)';
-  ctx.fillRect(0, 0, W, HUD_H);
-  ctx.strokeStyle = 'rgba(255,255,255,0.1)';
-  ctx.beginPath();
-  ctx.moveTo(0, HUD_H);
-  ctx.lineTo(W, HUD_H);
-  ctx.stroke();
-
-  // Монеты
-  ctx.fillStyle = '#ffd54f';
-  ctx.font = 'bold 18px Segoe UI, Arial';
-  ctx.fillText(`🪙 Монеты: ${state.coins}`, 20, 28);
-
-  // Терпение
-  ctx.fillStyle = '#fff';
-  ctx.fillText(`Терпение: ${Math.floor(state.patience)}/${state.patienceMax}`, 200, 28);
-  const barX = 200, barY = 36, barW = 170, barH = 10;
-  ctx.fillStyle = '#333';
-  ctx.fillRect(barX, barY, barW, barH);
-  const ratio = clamp(state.patience / state.patienceMax, 0, 1);
-  ctx.fillStyle = ratio > 0.5 ? '#4caf50' : ratio > 0.25 ? '#ff9800' : '#f44336';
-  ctx.fillRect(barX, barY, barW * ratio, barH);
-
-  // Уровень и гости
-  ctx.fillStyle = '#fff';
-  ctx.fillText(`Уровень: ${state.level}`, 400, 28);
-  ctx.fillText(`Гости: ${state.guestsServed}/${state.guestsToNextLevel}`, 525, 28);
-
-  // Подсказка статуса
-  const mess = getTotalMess();
-  ctx.fillStyle = mess > 5 ? '#ffab91' : '#a5d6a7';
-  ctx.font = 'bold 14px Segoe UI, Arial';
-  ctx.fillText(
-    mess > 5 ? `🧽 Пятна на кровати: ${Math.floor(mess)} — зажми ЛКМ и вытри!` : '✨ Кровать чистая!',
-    680, 27
-  );
-
-  // Кнопки прокачки
-  drawUpgradeButton(ctx, 16, 54, 'Размер губки', 25, 'sponge');
-  drawUpgradeButton(ctx, 196, 54, 'Терпение +30', 35, 'patience');
-  drawUpgradeButton(ctx, 376, 54, 'Гости чаще', 45, 'guestInterval');
-  drawUpgradeButton(ctx, 556, 54, 'Цена x1.5', 50, 'coinMultiplier');
-  drawUpgradeButton(ctx, 736, 54, 'Скорость мытья', 40, 'wipeSpeed');
-
-  // Инструкция внизу
-  if (state.hintTimer > 0) {
-    ctx.fillStyle = 'rgba(0,0,0,0.68)';
-    ctx.beginPath();
-    ctx.roundRect(180, 552, 600, 34, 8);
-    ctx.fill();
-    ctx.fillStyle = '#fff';
-    ctx.font = '14px Segoe UI, Arial';
-    ctx.textAlign = 'center';
-    ctx.fillText('Губка работает над кроватью: зажми ЛКМ и три пятна молока, чтобы получить монеты. F — поворот головы Spittle11.', 480, 574);
-    ctx.textAlign = 'left';
-  }
-}
-
-function drawUpgradeButton(ctx, x, y, label, cost, key) {
-  const w = 172, h = 26;
-  const canBuy = state.coins >= cost;
-  ctx.fillStyle = canBuy ? '#2e7d32' : '#353540';
-  ctx.fillRect(x, y, w, h);
-  ctx.strokeStyle = canBuy ? '#81c784' : 'rgba(255,255,255,0.25)';
-  ctx.lineWidth = 1;
-  ctx.strokeRect(x, y, w, h);
-
-  ctx.fillStyle = canBuy ? '#fff' : '#aaa';
-  ctx.font = '12px Segoe UI, Arial';
-  ctx.textAlign = 'center';
-  ctx.fillText(`${label} (${cost})`, x + w / 2, y + 17);
-  ctx.textAlign = 'left';
-
-  const existing = upgradeButtons.find(b => b.key === key);
-  if (existing) {
-    existing.x = x; existing.y = y; existing.w = w; existing.h = h; existing.cost = cost;
-  } else {
-    upgradeButtons.push({ x, y, w, h, key, cost });
-  }
-}
-
-function drawGameOver(ctx) {
-  if (!state.gameOver) return;
-  ctx.fillStyle = 'rgba(0,0,0,0.78)';
-  ctx.fillRect(0, 0, W, H);
-
-  ctx.fillStyle = '#ff5252';
-  ctx.font = 'bold 58px Segoe UI, Arial';
-  ctx.textAlign = 'center';
-  ctx.fillText('ТЕРПЕНИЕ ЛОПНУЛО', W / 2, H / 2 - 30);
-
-  ctx.fillStyle = '#fff';
-  ctx.font = '24px Segoe UI, Arial';
-  ctx.fillText(`Обслужено гостей: ${state.guestsServed}`, W / 2, H / 2 + 30);
-  ctx.fillText(`Заработано монет: ${state.coins}`, W / 2, H / 2 + 66);
-  ctx.font = '18px Segoe UI, Arial';
-  ctx.fillText('Нажми R, чтобы начать заново', W / 2, H / 2 + 112);
-  ctx.textAlign = 'left';
-}
-
-// ============ ВВОД ============
-function updateMousePos(e) {
-  const rect = e.target.getBoundingClientRect();
-  const scaleX = W / rect.width;
-  const scaleY = H / rect.height;
-  state.mouseX = (e.clientX - rect.left) * scaleX;
-  state.mouseY = (e.clientY - rect.top) * scaleY;
-}
-
-function handleMouseMove(e) {
-  updateMousePos(e);
-}
-
-function handleMouseDown(e) {
-  if (e.button !== 0) return;
-  updateMousePos(e);
-
-  // Клик по кнопкам прокачки в HUD
-  if (isOverHUD(state.mouseX, state.mouseY)) {
-    for (const b of upgradeButtons) {
-      if (state.mouseX >= b.x && state.mouseX <= b.x + b.w &&
-          state.mouseY >= b.y && state.mouseY <= b.y + b.h) {
-        buyUpgrade(b.key, b.cost);
-        return;
-      }
-    }
-    return;
-  }
-
-  // Зажатие для вытирания в зоне кровати
-  if (isInBedZone(state.mouseX, state.mouseY)) {
-    state.mouseDown = true;
-  }
-}
-
-function handleMouseUp(e) {
-  if (e.button === 0) {
-    state.mouseDown = false;
-  }
-}
-
-function handleMouseLeave() {
-  state.mouseDown = false;
-}
-
-function buyUpgrade(key, cost) {
-  if (state.coins < cost) return;
-  state.coins -= cost;
-
-  switch (key) {
-    case 'sponge':
-      state.upgrades.spongeLevel++;
-      break;
-    case 'patience':
-      state.upgrades.patienceMax += 30;
-      state.patienceMax = state.upgrades.patienceMax;
-      state.patience = Math.min(state.patienceMax, state.patience + 30);
-      break;
-    case 'guestInterval':
-      state.upgrades.guestInterval = Math.max(1.8, state.upgrades.guestInterval - 0.45);
-      break;
-    case 'coinMultiplier':
-      state.upgrades.coinMultiplier += 0.5;
-      break;
-    case 'wipeSpeed':
-      state.upgrades.wipeSpeed += 0.35;
-      break;
-  }
-  AudioManager.playChime();
-}
-
-function handleKey(e) {
-  if (e.key === 'f' || e.key === 'F' || e.key === 'а' || e.key === 'А') {
-    SPITTLE_NATIVE_LEFT = !SPITTLE_NATIVE_LEFT;
-    console.log('[Game] SPITTLE_NATIVE_LEFT =', SPITTLE_NATIVE_LEFT);
-  }
-  if (state.gameOver && (e.key === 'r' || e.key === 'R' || e.key === 'к' || e.key === 'К')) {
-    restartGame();
-  }
-}
-
-function restartGame() {
-  state.coins = 0;
-  state.coinsFloat = 0;
-  state.patience = 100;
-  state.patienceMax = 100;
-  state.level = 1;
-  state.guestsServed = 0;
-  state.guestsToNextLevel = 4;
-  state.gameOver = false;
-  state.guests = [];
-  state.particles = [];
-  state.puddles = [];
-  state.guestTimer = 2.2;
-  state.hintTimer = 9;
-  state.mouseDown = false;
-  state.isWiping = false;
-  state.upgrades = {
-    spongeLevel: 1,
-    wipeSpeed: 1,
-    coinMultiplier: 1,
-    patienceMax: 100,
-    guestInterval: 5.8
-  };
-  AudioManager.setPouring(false);
-  AudioManager.setWiping(false);
-}
-
-// ============ ЦИКЛ ============
-let lastTime = 0;
-
-function loop(timestamp) {
-  if (!lastTime) lastTime = timestamp;
-  const dt = Math.min((timestamp - lastTime) / 1000, 0.1);
-  lastTime = timestamp;
-
-  update(dt);
-  draw();
-  requestAnimationFrame(loop);
-}
-
-function init() {
-  const canvas = document.getElementById('game');
-  canvas.addEventListener('mousemove', handleMouseMove);
-  canvas.addEventListener('mousedown', handleMouseDown);
-  window.addEventListener('mouseup', handleMouseUp);
-  canvas.addEventListener('mouseleave', handleMouseLeave);
-  window.addEventListener('keydown', handleKey);
-  canvas.addEventListener('mousedown', () => AudioManager.init(), { once: true });
-
-  Textures.loadAll().then(() => {
-    console.log('[Game] Готово. Запуск...');
-    requestAnimationFrame(loop);
-  });
-}
-
-window.addEventListener('load', init);
+    ctx
