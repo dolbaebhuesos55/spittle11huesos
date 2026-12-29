@@ -727,7 +727,7 @@ function drawGuest(ctx, g) {
 
   drawOutlinedLine(ctx, g.x, torsoTop, g.x, headY + 22, 5, bodyCol, outCol);
 
-  drawHead(ctx, g.variant, g.x, headY, 70, 0, true, '#bcd6ff');
+  drawHead(ctx, g.variant, g.x, headY, 90, 0, true, '#bcd6ff');
 
   if (isPouring) {
     const bottleX = g.x - 28;
