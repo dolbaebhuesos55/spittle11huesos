@@ -45,7 +45,8 @@ const LAYOUT = {
   doorLeftX: 20,   doorLeftY: 260,
   doorW: 58, doorH: 175,
 
-  bedZone: { x1: 430, y1: 340, x2: 780, y2: 560 }
+  bedZone: { x1: 430, y1: 340, x2: 780, y2: 560 },
+  spittleZone: { x1: 150, y1: 200, x2: 360, y2: 420 }
 };
 
 const STICK_COLORS = {
@@ -76,8 +77,12 @@ const state = {
   mouseDown: false,
   gameOver: false,
   isWiping: false,
-  wipeSoundIntensity: 0,
   coinSfxTimer: 0,
+
+  // Жёны: каждая со своими лужами и позицией
+  wives: [
+    { id: 0, x: 700, y: 460, puddles: [] }
+  ],
 
   upgrades: {
     spongeLevel: 1,
@@ -89,10 +94,10 @@ const state = {
 
   guests: [],
   particles: [],
-  puddles: [],
+  faceSplash: 0, // 0..1 забрызганность лица Spittle11
   guestTimer: 2.2,
   time: 0,
-  hintTimer: 9
+  hintTimer: 12
 };
 
 // ============ УТИЛИТЫ ============
@@ -108,6 +113,11 @@ function isOverHUD(x, y) {
 
 function isInBedZone(x, y) {
   const z = LAYOUT.bedZone;
+  return !isOverHUD(x, y) && x >= z.x1 && x <= z.x2 && y >= z.y1 && y <= z.y2;
+}
+
+function isInSpittleZone(x, y) {
+  const z = LAYOUT.spittleZone;
   return !isOverHUD(x, y) && x >= z.x1 && x <= z.x2 && y >= z.y1 && y <= z.y2;
 }
 
@@ -150,6 +160,16 @@ function drawHead(ctx, key, x, y, size, angle = 0, flip = false, placeholderColo
 function spawnGuest() {
   const variant = Math.random() < 0.5 ? 'chelovek_head1' : 'chelovek_head2';
   const colorIdx = Math.floor(Math.random() * STICK_COLORS.guests.length);
+
+  // Тип объёма молока
+  const volumeRoll = Math.random();
+  let volume = 1; // 1 = обычный
+  if (volumeRoll < 0.25) volume = 0.6;      // малый
+  else if (volumeRoll > 0.75) volume = 1.6; // большой
+
+  const targetWifeIdx = Math.floor(Math.random() * state.wives.length);
+  const wife = state.wives[targetWifeIdx];
+
   state.guests.push({
     x: LAYOUT.doorRightX,
     y: LAYOUT.doorRightY + 110,
@@ -160,27 +180,22 @@ function spawnGuest() {
     colors: STICK_COLORS.guests[colorIdx],
     speed: 140,
     walkPhase: 0,
-    pourTimer: 2.5,
-    pourDuration: 2.5,
+    volume,
+    targetWifeIdx,
+    willFaceSplash: Math.random() < 0.15 + (state.level - 1) * 0.03,
+    pourTimer: 2.5 / volume,
+    pourDuration: 2.5 / volume,
     pourSpawnTimer: 0,
     stepTimer: 0,
     bottleAngle: 0
   });
 }
 
-function addPuddle(x, y, amount, radius) {
-  state.puddles.push({
-    x, y,
-    amount,
-    maxAmount: amount,
-    r: radius,
-    wobble: Math.random() * Math.PI * 2
-  });
-}
-
 function getTotalMess() {
   let sum = 0;
-  for (const p of state.puddles) sum += p.amount;
+  for (const w of state.wives) {
+    for (const p of w.puddles) sum += p.amount;
+  }
   return sum;
 }
 
@@ -191,7 +206,7 @@ function update(dt) {
   if (state.gameOver) return;
 
   state.guestTimer -= dt;
-  if (state.guestTimer <= 0 && state.guests.length < 3) {
+  if (state.guestTimer <= 0 && state.guests.length < 3 + (state.wives.length - 1)) {
     spawnGuest();
     state.guestTimer = state.upgrades.guestInterval;
   }
@@ -200,6 +215,7 @@ function update(dt) {
 
   for (let i = state.guests.length - 1; i >= 0; i--) {
     const g = state.guests[i];
+    const wife = state.wives[g.targetWifeIdx] || state.wives[0];
 
     if (g.state === 'entering') {
       const dx = g.targetX - g.x;
@@ -207,7 +223,7 @@ function update(dt) {
       const dist = Math.hypot(dx, dy);
       if (dist < 5) {
         g.state = 'pouring';
-        g.pourDuration = Math.max(1.4, 2.5 - (state.level - 1) * 0.15);
+        g.pourDuration = Math.max(1.2, 2.5 / g.volume - (state.level - 1) * 0.15);
         g.pourTimer = g.pourDuration;
       } else {
         g.x += (dx / dist) * g.speed * dt;
@@ -225,14 +241,14 @@ function update(dt) {
       g.bottleAngle = clamp(1 - g.pourTimer / g.pourDuration, 0, 1) * 0.6;
       g.pourSpawnTimer -= dt;
 
-      if (Math.random() < 0.9) spawnMilkStreamParticle(g);
-      if (Math.random() < 0.55) spawnSplashParticle();
+      if (Math.random() < 0.9) spawnMilkStreamParticle(g, wife);
+      if (Math.random() < 0.55) spawnSplashParticle(wife);
 
       if (g.pourSpawnTimer <= 0) {
-        g.pourSpawnTimer = 0.32;
-        const px = LAYOUT.jenaHeadX - 25 + (Math.random() - 0.5) * 110;
-        const py = LAYOUT.jenaHeadY + 12 + (Math.random() - 0.5) * 36;
-        addPuddle(px, py, 14 + state.level * 1.5, 22 + Math.random() * 16);
+        g.pourSpawnTimer = 0.32 / g.volume;
+        const px = wife.x - 25 + (Math.random() - 0.5) * 110;
+        const py = wife.y + 12 + (Math.random() - 0.5) * 36;
+        addPuddle(wife, px, py, (14 + state.level * 1.5) * g.volume, 22 + Math.random() * 16);
       }
 
       if (g.pourTimer <= 0) {
@@ -243,9 +259,56 @@ function update(dt) {
           state.upgrades.guestInterval = Math.max(2.0, state.upgrades.guestInterval - 0.45);
           AudioManager.playChime();
         }
-        g.state = 'exiting_floor';
-        g.targetX = LAYOUT.bedX - 60;
-        g.targetY = 535;
+
+        // Случайный пролив в лицо Spittle11
+        if (g.willFaceSplash && Math.random() < 0.5) {
+          g.state = 'face_splash';
+          g.targetX = LAYOUT.chairX + 60;
+          g.targetY = LAYOUT.spittleHeadY + 70;
+          g.faceTimer = 1.4;
+          g.faceSpawnTimer = 0;
+        } else {
+          g.state = 'exiting_floor';
+          g.targetX = LAYOUT.bedX - 60;
+          g.targetY = 535;
+        }
+      }
+    } else if (g.state === 'face_splash') {
+      // Гость подбегает к Spittle11 и льёт ему в лицо
+      const dx = g.targetX - g.x;
+      const dy = g.targetY - g.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist > 8) {
+        g.x += (dx / dist) * g.speed * dt;
+        g.y += (dy / dist) * g.speed * dt;
+        g.walkPhase += dt * 11;
+      } else {
+        g.faceTimer -= dt;
+        g.faceSpawnTimer -= dt;
+        if (g.faceSpawnTimer <= 0) {
+          g.faceSpawnTimer = 0.12;
+          state.faceSplash = clamp(state.faceSplash + 0.12, 0, 1);
+          state.patience -= 3;
+          for (let k = 0; k < 6; k++) {
+            state.particles.push({
+              x: LAYOUT.chairX + (Math.random() - 0.5) * 40,
+              y: LAYOUT.spittleHeadY + (Math.random() - 0.5) * 40,
+              vx: (Math.random() - 0.5) * 160,
+              vy: -60 - Math.random() * 120,
+              gravity: 300,
+              life: 0.7,
+              maxLife: 0.7,
+              r: 3 + Math.random() * 4,
+              type: 'splash',
+              color: '255,255,255'
+            });
+          }
+        }
+        if (g.faceTimer <= 0) {
+          g.state = 'exiting_floor';
+          g.targetX = LAYOUT.bedX - 60;
+          g.targetY = 535;
+        }
       }
     } else if (g.state === 'exiting_floor') {
       const dx = g.targetX - g.x;
@@ -286,43 +349,57 @@ function update(dt) {
 
   AudioManager.setPouring(anyPouring);
 
+  // Вытирание губкой: кровати/жён + лицо Spittle11
   const inBed = isInBedZone(state.mouseX, state.mouseY);
+  const inSpittle = isInSpittleZone(state.mouseX, state.mouseY);
   let wipingNow = false;
 
-  if (state.mouseDown && inBed) {
+  if (state.mouseDown && (inBed || inSpittle)) {
     const spongeR = getSpongeRadius();
     const wipePower = (26 + state.upgrades.wipeSpeed * 14) * dt;
 
-    for (let i = state.puddles.length - 1; i >= 0; i--) {
-      const p = state.puddles[i];
-      const dist = Math.hypot(state.mouseX - p.x, state.mouseY - p.y);
-      const reach = spongeR + p.r * 0.75;
-
-      if (dist < reach) {
-        wipingNow = true;
-        const before = p.amount;
-        p.amount -= wipePower;
-
-        const wiped = before - Math.max(0, p.amount);
-        state.coinsFloat += wiped * 0.42 * state.upgrades.coinMultiplier;
-
-        if (state.coinsFloat >= 1) {
-          const add = Math.floor(state.coinsFloat);
-          state.coins += add;
-          state.coinsFloat -= add;
-          if (state.coinSfxTimer <= 0) {
-            AudioManager.playCoin();
-            state.coinSfxTimer = 0.22;
+    if (inBed) {
+      for (const wife of state.wives) {
+        for (let i = wife.puddles.length - 1; i >= 0; i--) {
+          const p = wife.puddles[i];
+          const dist = Math.hypot(state.mouseX - p.x, state.mouseY - p.y);
+          const reach = spongeR + p.r * 0.75;
+          if (dist < reach) {
+            wipingNow = true;
+            const before = p.amount;
+            p.amount -= wipePower;
+            const wiped = before - Math.max(0, p.amount);
+            addCoins(wiped * 0.42);
+            if (Math.random() < 0.65) spawnFoamParticle(p.x, p.y);
+            if (p.amount <= 0) wife.puddles.splice(i, 1);
           }
         }
+      }
+    }
 
-        if (Math.random() < 0.65) {
-          spawnFoamParticle(p.x + (Math.random() - 0.5) * p.r, p.y + (Math.random() - 0.5) * 16);
-        }
+    if (inSpittle && state.faceSplash > 0) {
+      wipingNow = true;
+      const before = state.faceSplash;
+      state.faceSplash = Math.max(0, state.faceSplash - dt * 0.8);
+      addCoins((before - state.faceSplash) * 20);
+      if (Math.random() < 0.5) {
+        spawnFoamParticle(
+          LAYOUT.chairX + (Math.random() - 0.5) * 50,
+          LAYOUT.spittleHeadY + (Math.random() - 0.5) * 40
+        );
+      }
+    }
+  }
 
-        if (p.amount <= 0) {
-          state.puddles.splice(i, 1);
-        }
+  function addCoins(amount) {
+    state.coinsFloat += amount * state.upgrades.coinMultiplier;
+    if (state.coinsFloat >= 1) {
+      const add = Math.floor(state.coinsFloat);
+      state.coins += add;
+      state.coinsFloat -= add;
+      if (state.coinSfxTimer <= 0) {
+        AudioManager.playCoin();
+        state.coinSfxTimer = 0.22;
       }
     }
   }
@@ -331,10 +408,12 @@ function update(dt) {
   state.isWiping = wipingNow;
   AudioManager.setWiping(wipingNow, state.upgrades.wipeSpeed);
 
+  // Терпение: падает от грязи на жёнах + от лица Spittle11
   const totalMess = getTotalMess();
-  const messFactor = clamp(totalMess / 80, 0, 2.2);
-  if (messFactor > 0.05) {
-    state.patience -= dt * (1.0 + messFactor * 3.4);
+  const messFactor = clamp(totalMess / (80 * state.wives.length), 0, 2.2);
+  const faceFactor = state.faceSplash * 2.2;
+  if (messFactor > 0.05 || faceFactor > 0.05) {
+    state.patience -= dt * (0.8 + messFactor * 3.0 + faceFactor * 2.2);
   } else {
     state.patience += dt * 1.5;
   }
@@ -356,7 +435,7 @@ function update(dt) {
   }
 
   const canvas = document.getElementById('game');
-  if (inBed && !state.gameOver) {
+  if ((inBed || inSpittle) && !state.gameOver) {
     canvas.style.cursor = 'none';
   } else if (isOverHUD(state.mouseX, state.mouseY)) {
     canvas.style.cursor = 'default';
@@ -365,11 +444,21 @@ function update(dt) {
   }
 }
 
-function spawnMilkStreamParticle(g) {
+function addPuddle(wife, x, y, amount, radius) {
+  wife.puddles.push({
+    x, y,
+    amount,
+    maxAmount: amount,
+    r: radius,
+    wobble: Math.random() * Math.PI * 2
+  });
+}
+
+function spawnMilkStreamParticle(g, wife) {
   const sx = g.x - 24;
   const sy = g.y - 26 - g.bottleAngle * 14;
-  const tx = LAYOUT.jenaHeadX + 6;
-  const ty = LAYOUT.jenaHeadY - 4;
+  const tx = wife.x + 6;
+  const ty = wife.y - 4;
 
   const t = Math.random() * 0.55;
   const cx = (sx + tx) / 2;
@@ -391,9 +480,9 @@ function spawnMilkStreamParticle(g) {
   });
 }
 
-function spawnSplashParticle() {
-  const cx = LAYOUT.jenaHeadX + (Math.random() - 0.5) * 60;
-  const cy = LAYOUT.jenaHeadY + (Math.random() - 0.5) * 30;
+function spawnSplashParticle(wife) {
+  const cx = wife.x + (Math.random() - 0.5) * 60;
+  const cy = wife.y + (Math.random() - 0.5) * 30;
   state.particles.push({
     x: cx,
     y: cy,
@@ -430,17 +519,17 @@ function draw() {
 
   drawRoom(ctx);
   drawDoors(ctx);
-  drawBedAndJena(ctx);
+  drawBedAndWives(ctx);
   drawChair(ctx);
   drawSpittle11(ctx);
 
   for (const g of state.guests) drawGuest(ctx, g);
 
-  drawPuddles(ctx);
+  drawAllPuddles(ctx);
   drawParticles(ctx);
   drawHUD(ctx);
 
-  if (isInBedZone(state.mouseX, state.mouseY) && !state.gameOver) {
+  if ((isInBedZone(state.mouseX, state.mouseY) || isInSpittleZone(state.mouseX, state.mouseY)) && !state.gameOver) {
     drawSpongeCursor(ctx);
   }
 
@@ -521,7 +610,7 @@ function drawDoor(ctx, x, y, label) {
   ctx.textAlign = 'left';
 }
 
-function drawBedAndJena(ctx) {
+function drawBedAndWives(ctx) {
   const bx = LAYOUT.bedX - LAYOUT.bedW / 2;
   const by = LAYOUT.bedY;
 
@@ -539,19 +628,29 @@ function drawBedAndJena(ctx) {
   ctx.fillStyle = COLORS.mattress;
   ctx.fillRect(bx, by, LAYOUT.bedW, LAYOUT.bedH);
 
-  ctx.fillStyle = COLORS.pillow;
-  ctx.beginPath();
-  ctx.roundRect(bx + LAYOUT.bedW - 104, by + 6, 92, 50, 12);
-  ctx.fill();
+  // Подушки под каждую жену
+  const count = state.wives.length;
+  const slotW = (LAYOUT.bedW - 30) / count;
 
+  for (let i = 0; i < count; i++) {
+    const wife = state.wives[i];
+    const px = bx + 15 + slotW * i;
+    ctx.fillStyle = COLORS.pillow;
+    ctx.beginPath();
+    ctx.roundRect(px, by + 6, slotW - 10, 46, 10);
+    ctx.fill();
+  }
+
+  // Тела жён и одеяло
   const bodyY = by + 48;
   const jenaCol = STICK_COLORS.jena;
   const jenaOut = STICK_COLORS.jenaOutline;
 
-  drawOutlinedLine(ctx, LAYOUT.jenaHeadX - 18, bodyY, bx + 38, bodyY, 11, jenaCol, jenaOut);
-  drawOutlinedLine(ctx, LAYOUT.jenaHeadX - 55, bodyY, LAYOUT.jenaHeadX - 55, by + 22, 8, jenaCol, jenaOut);
-  drawOutlinedLine(ctx, bx + 38, bodyY, bx + 18, bodyY - 14, 8, jenaCol, jenaOut);
-  drawOutlinedLine(ctx, bx + 38, bodyY, bx + 18, bodyY + 14, 8, jenaCol, jenaOut);
+  for (let i = 0; i < count; i++) {
+    const wife = state.wives[i];
+    drawOutlinedLine(ctx, wife.x - 18, bodyY, wife.x - 60, bodyY, 9, jenaCol, jenaOut);
+    drawOutlinedLine(ctx, wife.x - 42, bodyY, wife.x - 42, by + 22, 7, jenaCol, jenaOut);
+  }
 
   const covH = LAYOUT.bedH - 42;
   ctx.fillStyle = COLORS.blanket;
@@ -561,7 +660,11 @@ function drawBedAndJena(ctx) {
   ctx.fillStyle = COLORS.blanketFold;
   ctx.fillRect(bx + 6, by + 54, LAYOUT.bedW - 126, 10);
 
-  drawHead(ctx, 'jena', LAYOUT.jenaHeadX, LAYOUT.jenaHeadY, LAYOUT.jenaHeadSize, -0.14, false, '#ffb3a7');
+  // Головы жён
+  for (let i = 0; i < count; i++) {
+    const wife = state.wives[i];
+    drawHead(ctx, 'jena', wife.x, wife.y, LAYOUT.jenaHeadSize * (count > 1 ? 0.78 : 1), -0.14, false, '#ffb3a7');
+  }
 }
 
 function drawOutlinedLine(ctx, x1, y1, x2, y2, width, color, outlineColor) {
@@ -680,39 +783,51 @@ function drawSpittle11(ctx) {
   const dx = state.mouseX - bx;
   const dy = state.mouseY - headY;
   const lookRight = dx >= 0;
-
   const flip = SPITTLE_NATIVE_LEFT ? lookRight : !lookRight;
   const localAngle = clamp(Math.atan2(dy, Math.abs(dx)), -0.5, 0.5);
 
   drawHead(ctx, 'spittle11_head', bx, headY, LAYOUT.spittleHeadSize, localAngle, flip, '#ffd6b0');
+
+  // Забрызганное лицо
+  if (state.faceSplash > 0.02) {
+    const r = LAYOUT.spittleHeadSize * 0.55;
+    ctx.fillStyle = `rgba(255,255,255,${0.55 * state.faceSplash})`;
+    ctx.beginPath();
+    ctx.ellipse(bx - r * 0.1, headY - r * 0.05, r * 1.05, r * 0.95, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Капли
+    for (let i = 0; i < 6; i++) {
+      const a = i * 1.05 + state.time * 0.5;
+      const rr = r * (0.5 + 0.4 * state.faceSplash);
+      ctx.fillStyle = `rgba(255,255,255,${0.8 * state.faceSplash})`;
+      ctx.beginPath();
+      ctx.arc(bx + Math.cos(a) * rr, headY + Math.sin(a) * rr * 0.8, 4 + (i % 2) * 2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
 }
 
 function drawGuest(ctx, g) {
   const bodyCol = g.colors.body;
   const outCol = g.colors.outline;
-  const walking = g.state !== 'pouring';
-  const isPouring = g.state === 'pouring';
+  const walking = g.state !== 'pouring' && g.state !== 'face_splash';
+  const isPouring = g.state === 'pouring' || g.state === 'face_splash';
 
   const hipY = g.y;
   const torsoTop = g.y - 68;
-
-  // Увеличенная голова
-  const headSize = 120;
-  const headY = torsoTop - headSize * 0.42;
-
+  const headSize = 100;
+  const headY = torsoTop - headSize * 0.45;
   const legSwing = walking ? Math.sin(g.walkPhase) * 16 : 0;
   const armSwing = walking ? Math.sin(g.walkPhase + Math.PI) * 14 : 0;
 
-  // Тень
   ctx.fillStyle = 'rgba(0,0,0,0.32)';
   ctx.beginPath();
   ctx.ellipse(g.x, g.y + 54, 24, 7, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Торс
   drawOutlinedLine(ctx, g.x, torsoTop, g.x, hipY, 7, bodyCol, outCol);
 
-  // Ноги (ходьба)
   drawOutlinedPoly(
     ctx,
     [[g.x, hipY], [g.x - 10 + legSwing, hipY + 26], [g.x - 14 + legSwing * 1.2, hipY + 52]],
@@ -724,7 +839,6 @@ function drawGuest(ctx, g) {
     6, bodyCol, outCol
   );
 
-  // Руки
   if (isPouring) {
     drawOutlinedLine(ctx, g.x, torsoTop + 16, g.x - 24, torsoTop + 28, 6, bodyCol, outCol);
     drawOutlinedLine(ctx, g.x, torsoTop + 16, g.x + 18, torsoTop + 46, 6, bodyCol, outCol);
@@ -733,20 +847,35 @@ function drawGuest(ctx, g) {
     drawOutlinedLine(ctx, g.x, torsoTop + 16, g.x + 18 + armSwing, torsoTop + 42, 6, bodyCol, outCol);
   }
 
-  // Шея тянется прямо до центра головы
   drawOutlinedLine(ctx, g.x, torsoTop, g.x, headY + headSize * 0.25, 5, bodyCol, outCol);
 
-  // Голова 120 px
   drawHead(ctx, g.variant, g.x, headY, headSize, 0, true, '#bcd6ff');
 
-  // Бутылка и струя при наливе
+  // Индикатор объёма — маленькая бутылка-иконка рядом с головой
+  if (g.volume > 1.2) {
+    ctx.fillStyle = '#fff';
+    ctx.strokeStyle = '#4a90e2';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(g.x + 45, headY - 45, 14, 22, 3);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#4a90e2';
+    ctx.fillRect(g.x + 48, headY - 38, 8, 8);
+  }
+
   if (isPouring) {
-    const bottleX = g.x - 28;
-    const bottleY = g.y - 40 - g.bottleAngle * 6;
+    const wife = state.wives[g.targetWifeIdx] || state.wives[0];
+    const toFace = g.state === 'face_splash';
+    const tx = toFace ? LAYOUT.chairX + 10 : wife.x + 4;
+    const ty = toFace ? LAYOUT.spittleHeadY : wife.y - 2;
+
+    const bottleX = toFace ? g.x - 26 : g.x - 28;
+    const bottleY = toFace ? g.y - 70 : g.y - 40 - g.bottleAngle * 6;
 
     ctx.save();
     ctx.translate(bottleX, bottleY);
-    ctx.rotate(-0.4 - g.bottleAngle);
+    ctx.rotate(toFace ? -0.8 : -0.4 - g.bottleAngle);
 
     ctx.fillStyle = '#ffffff';
     ctx.strokeStyle = '#4a90e2';
@@ -762,8 +891,6 @@ function drawGuest(ctx, g) {
 
     const sx = bottleX - 6;
     const sy = bottleY - 8;
-    const tx = LAYOUT.jenaHeadX + 4;
-    const ty = LAYOUT.jenaHeadY - 2;
     const cx = (sx + tx) / 2;
     const cy = Math.min(sy, ty) - 40 + Math.sin(state.time * 18) * 3;
 
@@ -784,26 +911,28 @@ function drawGuest(ctx, g) {
   }
 }
 
-function drawPuddles(ctx) {
-  for (const p of state.puddles) {
-    const ratio = clamp(p.amount / p.maxAmount, 0.15, 1);
-    const wobble = Math.sin(state.time * 5 + p.wobble) * 1.5;
-    const rx = p.r * (0.65 + ratio * 0.5) + wobble;
-    const ry = p.r * 0.42 * (0.65 + ratio * 0.5);
+function drawAllPuddles(ctx) {
+  for (const wife of state.wives) {
+    for (const p of wife.puddles) {
+      const ratio = clamp(p.amount / p.maxAmount, 0.15, 1);
+      const wobble = Math.sin(state.time * 5 + p.wobble) * 1.5;
+      const rx = p.r * (0.65 + ratio * 0.5) + wobble;
+      const ry = p.r * 0.42 * (0.65 + ratio * 0.5);
 
-    ctx.fillStyle = `rgba(255,255,255,${0.72 * ratio})`;
-    ctx.beginPath();
-    ctx.ellipse(p.x, p.y, rx, ry, 0, 0, Math.PI * 2);
-    ctx.fill();
+      ctx.fillStyle = `rgba(255,255,255,${0.72 * ratio})`;
+      ctx.beginPath();
+      ctx.ellipse(p.x, p.y, rx, ry, 0, 0, Math.PI * 2);
+      ctx.fill();
 
-    ctx.strokeStyle = `rgba(200,235,255,${0.9 * ratio})`;
-    ctx.lineWidth = 2;
-    ctx.stroke();
+      ctx.strokeStyle = `rgba(200,235,255,${0.9 * ratio})`;
+      ctx.lineWidth = 2;
+      ctx.stroke();
 
-    ctx.fillStyle = `rgba(255,255,255,${0.9 * ratio})`;
-    ctx.beginPath();
-    ctx.ellipse(p.x - rx * 0.25, p.y - ry * 0.2, rx * 0.25, ry * 0.18, 0, 0, Math.PI * 2);
-    ctx.fill();
+      ctx.fillStyle = `rgba(255,255,255,${0.9 * ratio})`;
+      ctx.beginPath();
+      ctx.ellipse(p.x - rx * 0.25, p.y - ry * 0.2, rx * 0.25, ry * 0.18, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 }
 
@@ -874,11 +1003,11 @@ function drawHUD(ctx) {
 
   ctx.fillStyle = '#ffd54f';
   ctx.font = 'bold 18px Segoe UI, Arial';
-  ctx.fillText(`🪙 Монеты: ${state.coins}`, 20, 28);
+  ctx.fillText(`🪙 Монеты: ${state.coins}`, 16, 26);
 
   ctx.fillStyle = '#fff';
-  ctx.fillText(`Терпение: ${Math.floor(state.patience)}/${state.patienceMax}`, 200, 28);
-  const barX = 200, barY = 36, barW = 170, barH = 10;
+  ctx.fillText(`Терпение: ${Math.floor(state.patience)}/${state.patienceMax}`, 180, 26);
+  const barX = 180, barY = 34, barW = 150, barH = 10;
   ctx.fillStyle = '#333';
   ctx.fillRect(barX, barY, barW, barH);
   const ratio = clamp(state.patience / state.patienceMax, 0, 1);
@@ -886,38 +1015,57 @@ function drawHUD(ctx) {
   ctx.fillRect(barX, barY, barW * ratio, barH);
 
   ctx.fillStyle = '#fff';
-  ctx.fillText(`Уровень: ${state.level}`, 400, 28);
-  ctx.fillText(`Гости: ${state.guestsServed}/${state.guestsToNextLevel}`, 525, 28);
+  ctx.fillText(`Уровень: ${state.level}`, 350, 26);
+  ctx.fillText(`Гости: ${state.guestsServed}/${state.guestsToNextLevel}`, 470, 26);
+  ctx.fillText(`Жёны: ${state.wives.length}/3`, 625, 26);
 
   const mess = getTotalMess();
   ctx.fillStyle = mess > 5 ? '#ffab91' : '#a5d6a7';
   ctx.font = 'bold 14px Segoe UI, Arial';
   ctx.fillText(
-    mess > 5 ? `🧽 Пятна на кровати: ${Math.floor(mess)} — зажми ЛКМ и вытри!` : '✨ Кровать чистая!',
-    680, 27
+    mess > 5 ? `🧽 Пятна: ${Math.floor(mess)}` : '✨ Чисто!',
+    755, 25
   );
 
-  drawUpgradeButton(ctx, 16, 54, 'Размер губки', 25, 'sponge');
-  drawUpgradeButton(ctx, 196, 54, 'Терпение +30', 35, 'patience');
-  drawUpgradeButton(ctx, 376, 54, 'Гости чаще', 45, 'guestInterval');
-  drawUpgradeButton(ctx, 556, 54, 'Цена x1.5', 50, 'coinMultiplier');
-  drawUpgradeButton(ctx, 736, 54, 'Скорость мытья', 40, 'wipeSpeed');
+  // Кнопки прокачки
+  drawUpgradeButton(ctx, 12, 52, 'Губка', 25, 'sponge');
+  drawUpgradeButton(ctx, 184, 52, 'Терпение +30', 35, 'patience');
+  drawUpgradeButton(ctx, 356, 52, 'Гости чаще', 45, 'guestInterval');
+  drawUpgradeButton(ctx, 528, 52, 'Цена x1.5', 50, 'coinMultiplier');
+  drawUpgradeButton(ctx, 700, 52, 'Скорость мытья', 40, 'wipeSpeed');
+
+  // Кнопка покупки жены
+  const wifeCost = 120 * state.wives.length;
+  const canBuyWife = state.wives.length < 3 && state.coins >= wifeCost;
+  ctx.fillStyle = state.wives.length >= 3 ? '#1b5e20' : canBuyWife ? '#6a1b9a' : '#353540';
+  ctx.fillRect(12, 80, 932, 10);
+  ctx.fillStyle = '#fff';
+  ctx.font = '11px Segoe UI, Arial';
+  ctx.textAlign = 'center';
+  const wifeText = state.wives.length >= 3
+    ? 'Максимум жён (3)'
+    : `Купить жену (${wifeCost} монет) — клик по этой полоске`;
+  ctx.fillText(wifeText, 480, 89);
+  ctx.textAlign = 'left';
+
+  upgradeButtons = upgradeButtons.filter(b => b.key !== 'buyWife');
+  upgradeButtons.push({ x: 12, y: 80, w: 932, h: 10, key: 'buyWife', cost: wifeCost });
 
   if (state.hintTimer > 0) {
     ctx.fillStyle = 'rgba(0,0,0,0.68)';
     ctx.beginPath();
-    ctx.roundRect(180, 552, 600, 34, 8);
+    ctx.roundRect(150, 552, 660, 34, 8);
     ctx.fill();
     ctx.fillStyle = '#fff';
-    ctx.font = '14px Segoe UI, Arial';
+    ctx.font = '13px Segoe UI, Arial';
     ctx.textAlign = 'center';
-    ctx.fillText('Губка работает над кроватью: зажми ЛКМ и три пятна молока, чтобы получить монеты. F — поворот головы Spittle11.', 480, 574);
+    ctx.fillText('Губка: три пятна над кроватью или лицо Spittle11. Гости иногда льют в лицо! Покупай жён за монеты.', 480, 574);
     ctx.textAlign = 'left';
   }
 }
 
 function drawUpgradeButton(ctx, x, y, label, cost, key) {
-  const w = 172, h = 26;
+  const w = 166, h = 24;
   const canBuy = state.coins >= cost;
   ctx.fillStyle = canBuy ? '#2e7d32' : '#353540';
   ctx.fillRect(x, y, w, h);
@@ -928,7 +1076,7 @@ function drawUpgradeButton(ctx, x, y, label, cost, key) {
   ctx.fillStyle = canBuy ? '#fff' : '#aaa';
   ctx.font = '12px Segoe UI, Arial';
   ctx.textAlign = 'center';
-  ctx.fillText(`${label} (${cost})`, x + w / 2, y + 17);
+  ctx.fillText(`${label} (${cost})`, x + w / 2, y + 16);
   ctx.textAlign = 'left';
 
   const existing = upgradeButtons.find(b => b.key === key);
@@ -953,8 +1101,9 @@ function drawGameOver(ctx) {
   ctx.font = '24px Segoe UI, Arial';
   ctx.fillText(`Обслужено гостей: ${state.guestsServed}`, W / 2, H / 2 + 30);
   ctx.fillText(`Заработано монет: ${state.coins}`, W / 2, H / 2 + 66);
+  ctx.fillText(`Жён куплено: ${state.wives.length}`, W / 2, H / 2 + 102);
   ctx.font = '18px Segoe UI, Arial';
-  ctx.fillText('Нажми R, чтобы начать заново', W / 2, H / 2 + 112);
+  ctx.fillText('Нажми R, чтобы начать заново', W / 2, H / 2 + 148);
   ctx.textAlign = 'left';
 }
 
@@ -979,14 +1128,18 @@ function handleMouseDown(e) {
     for (const b of upgradeButtons) {
       if (state.mouseX >= b.x && state.mouseX <= b.x + b.w &&
           state.mouseY >= b.y && state.mouseY <= b.y + b.h) {
-        buyUpgrade(b.key, b.cost);
+        if (b.key === 'buyWife') {
+          buyWife();
+        } else {
+          buyUpgrade(b.key, b.cost);
+        }
         return;
       }
     }
     return;
   }
 
-  if (isInBedZone(state.mouseX, state.mouseY)) {
+  if (isInBedZone(state.mouseX, state.mouseY) || isInSpittleZone(state.mouseX, state.mouseY)) {
     state.mouseDown = true;
   }
 }
@@ -999,6 +1152,34 @@ function handleMouseUp(e) {
 
 function handleMouseLeave() {
   state.mouseDown = false;
+}
+
+function buyWife() {
+  if (state.wives.length >= 3) return;
+  const cost = 120 * state.wives.length;
+  if (state.coins < cost) return;
+  state.coins -= cost;
+
+  const bx = LAYOUT.bedX - LAYOUT.bedW / 2;
+  const slotW = (LAYOUT.bedW - 30) / (state.wives.length + 1);
+  const idx = state.wives.length;
+  const newX = bx + 15 + slotW * idx + slotW * 0.5;
+
+  state.wives.push({
+    id: idx,
+    x: newX,
+    y: LAYOUT.jenaHeadY,
+    puddles: []
+  });
+
+  // Пересчитываем позиции всех жён под новую раскладку
+  const count = state.wives.length;
+  const newSlotW = (LAYOUT.bedW - 30) / count;
+  for (let i = 0; i < count; i++) {
+    state.wives[i].x = bx + 15 + newSlotW * i + newSlotW * 0.5;
+  }
+
+  AudioManager.playChime();
 }
 
 function buyUpgrade(key, cost) {
@@ -1048,11 +1229,12 @@ function restartGame() {
   state.gameOver = false;
   state.guests = [];
   state.particles = [];
-  state.puddles = [];
+  state.faceSplash = 0;
   state.guestTimer = 2.2;
-  state.hintTimer = 9;
+  state.hintTimer = 12;
   state.mouseDown = false;
   state.isWiping = false;
+  state.wives = [{ id: 0, x: 700, y: 460, puddles: [] }];
   state.upgrades = {
     spongeLevel: 1,
     wipeSpeed: 1,
