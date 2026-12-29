@@ -6,7 +6,7 @@ const Textures = {
     spittle11_head: 'textures/spittle11_head.png',
     chelovek_head1: 'textures/chelovek_head1.png',
     chelovek_head2: 'textures/chelovek_head2.png',
-    jena: 'textures/jena.png',
+    jena: 'textures/Jena.png',
     gubka: 'textures/gubka.png'
   },
 
