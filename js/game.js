@@ -695,7 +695,7 @@ function drawGuest(ctx, g) {
 
   const hipY = g.y;
   const torsoTop = g.y - 68;
-  const headY = torsoTop - 34;
+  const headY = torsoTop - 42;
   const legSwing = walking ? Math.sin(g.walkPhase) * 16 : 0;
   const armSwing = walking ? Math.sin(g.walkPhase + Math.PI) * 14 : 0;
 
